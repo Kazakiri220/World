@@ -41,8 +41,8 @@ window.MEMORY_ENGINE_TIMELINE = (function() {
       saveTimer = null;
       const ctx = context();
       try {
-        if (typeof ctx?.saveChatConditional === 'function') ctx.saveChatConditional();
-        else if (typeof ctx?.saveChat === 'function') ctx.saveChat();
+        const fn = ctx?.saveChatDebounced || ctx?.saveChatConditional || ctx?.saveChat;
+        if (typeof fn === 'function') fn.call(ctx);
       } catch (_) { /* 来源 ID 已在内存中生效；保存失败不阻断记忆流程。 */ }
     }, 250);
   }
@@ -174,10 +174,14 @@ window.MEMORY_ENGINE_TIMELINE = (function() {
     const wanted = coveredMessageIds instanceof Set ? coveredMessageIds : new Set(coveredMessageIds || []);
     const all = chat(), toHide = [], toUnhide = [];
     all.forEach((message, layer) => {
-      const id = ensureMessageId(message);
-      if (wanted.has(id)) {
-        if (message.extra?.[HIDDEN_KEY] !== true || message.is_system !== true) toHide.push(layer);
-      } else if (message.extra?.[HIDDEN_KEY] === true) toUnhide.push(layer);
+      if (wanted.size > 0) {
+        const id = ensureMessageId(message);
+        if (wanted.has(id)) {
+          if (message.extra?.[HIDDEN_KEY] !== true || message.is_system !== true) toHide.push(layer);
+          return;
+        }
+      }
+      if (message?.extra?.[HIDDEN_KEY] === true) toUnhide.push(layer);
     });
     if (!toHide.length && !toUnhide.length) return { hidden: 0, unhidden: 0 };
 

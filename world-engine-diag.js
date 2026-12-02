@@ -114,7 +114,7 @@ window.WORLD_ENGINE_DIAG = (function() {
           secretAssets: len(st.blackbox && st.blackbox.secretAssets)
         },
         regionalIncidentActive: !!(st.regionalIncident && st.regionalIncident.active),
-        hasLastInjection: !!st.lastInjection,
+        hasLastInjection: !!(st.lastInjection || window.WORLD_ENGINE?.getLastInjection?.()),
         hasLastEvolveResult: !!st.lastEvolveResult,
         hasState: core.hasState ? core.hasState() : null
       };

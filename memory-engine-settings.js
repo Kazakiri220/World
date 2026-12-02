@@ -15,7 +15,8 @@ window.MEMORY_ENGINE_SETTINGS = (function() {
     apiPool: [],
     apiRpmLimit: 0,
     temperature: 0.2,
-    maxTokens: 65000,
+    maxTokens: 8192,
+    apiStream: false,
     apiTimeoutMs: 120000,
     engineEnabled: true,
     firstLayerIsAiOpening: true,
@@ -58,12 +59,14 @@ window.MEMORY_ENGINE_SETTINGS = (function() {
   // 这里同时覆盖旧存档和 UI 传入值，避免历史设置中的 X 继续生效。
   function normalizeSettings(value) {
     const merged = { ...DEFAULTS, ...(value || {}) };
-    const savedMaxTokens = Math.max(1, parseInt(merged.maxTokens) || 65000);
+    const rawMax = merged.maxTokens;
+    const parsedMax = (rawMax === '' || rawMax === null || rawMax === undefined) ? NaN : parseInt(rawMax, 10);
+    const maxTokens = Number.isFinite(parsedMax) ? Math.max(0, parsedMax) : 8192;
     return {
       ...merged,
       apiScope: 'memory',
-      // 旧版部分预设把输出上限保存成 4096；升级后自动迁移，避免继续截断 API 返回。
-      maxTokens: savedMaxTokens === 4096 ? 65000 : savedMaxTokens,
+      maxTokens,
+      apiStream: merged.apiStream === true,
       evolveEveryX: 1,
       evolveReadRounds: 1,
       manualReadRounds: 1,

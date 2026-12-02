@@ -14,7 +14,8 @@ window.WORLD_ENGINE_API = (function() {
     apiPool: Object.freeze([]),
     apiRpmLimit: 0,
     temperature: 0.7,
-    maxTokens: 65000,
+    maxTokens: 8192,
+    apiStream: false,
     apiTimeoutMs: 120000
   });
   let cachedSettings = null;
@@ -27,8 +28,10 @@ window.WORLD_ENGINE_API = (function() {
       apiKey: '',
       model: 'gpt-3.5-turbo',
       temperature: 0.7,
-      maxTokens: 65000,
+      maxTokens: 8192,
+      apiStream: false,
       apiAutoRetries: 0,
+      autoEvolveDelayMs: 1500,
       engineEnabled: true,
       firstLayerIsAiOpening: true,
       // [FIX] 连接方式：'direct'=浏览器直连（默认，原有行为）；'proxy'=经酒馆服务端转发，绕过第三方 API 的 CORS 限制
@@ -127,12 +130,25 @@ window.WORLD_ENGINE_API = (function() {
       try {
         cachedSettings = { ...defaults, ...JSON.parse(raw) };
         cachedSettings.apiScope = 'world';
-        if (parseInt(cachedSettings.maxTokens) === 4096) cachedSettings.maxTokens = 65000;
+        const parsedMaxTokens = (cachedSettings.maxTokens === '' || cachedSettings.maxTokens === null || cachedSettings.maxTokens === undefined)
+          ? NaN
+          : parseInt(cachedSettings.maxTokens, 10);
+        cachedSettings.maxTokens = Number.isFinite(parsedMaxTokens) ? Math.max(0, parsedMaxTokens) : 8192;
+        cachedSettings.apiStream = cachedSettings.apiStream === true;
+        const parsedDelay = Number(cachedSettings.autoEvolveDelayMs);
+        cachedSettings.autoEvolveDelayMs = Number.isFinite(parsedDelay) ? Math.max(0, Math.round(parsedDelay)) : 1500;
         return cachedSettings;
       } catch(e) {}
     }
     cachedSettings = defaults;
     return cachedSettings;
+  }
+
+  function isConnectionConfigured(settingsOverride) {
+    const s = settingsOverride ? { ...REQUEST_DEFAULTS, ...settingsOverride } : getSettings();
+    if (s.apiPoolEnabled === true) return Array.isArray(s.apiPool) && s.apiPool.some(ref => typeof ref === 'string' && ref.trim());
+    if (s.apiSource === 'tavern') return Boolean(String(s.tavernProfileId || '').trim());
+    return Boolean(String(s.apiUrl || '').trim());
   }
 
   // 连接库只存全局 store，绝不进入聊天/世界快照。两个引擎独立选择连接。
@@ -366,7 +382,7 @@ window.WORLD_ENGINE_API = (function() {
     if (!profile) throw new Error('酒馆连接配置不存在或已禁用，请重新选择');
     return withRequestTimeout(async requestSignal => {
       // 指定 profile 发请求，不切换正文连接；密钥由酒馆以 secret-id 解析。
-      const result = await service.sendRequest(profile.id, body.messages, body.max_tokens,
+      const result = await service.sendRequest(profile.id, body.messages, body.max_tokens || undefined,
         { stream: false, signal: requestSignal, extractData: true, includePreset: false, includeInstruct: false },
         { temperature: body.temperature });
       return requireResponseText(result, { text: errorText(result) }, '酒馆连接');
@@ -423,11 +439,11 @@ window.WORLD_ENGINE_API = (function() {
       target,
       model: body.model,
       temperature: body.temperature,
-      max_tokens: body.max_tokens,
+      max_tokens: body.max_tokens ?? 0,
       timeout_sec: timeoutSeconds(settings.apiTimeoutMs),
       message_count: Array.isArray(body.messages) ? body.messages.length : 0,
       prompt_chars: messageChars(body.messages),
-      stream: false
+      stream: Boolean(body.stream)
     });
   }
 
@@ -586,8 +602,8 @@ window.WORLD_ENGINE_API = (function() {
       model: body.model,
       messages: body.messages,
       temperature: body.temperature,
-      max_tokens: body.max_tokens,
-      stream: false
+      ...(body.max_tokens > 0 ? { max_tokens: body.max_tokens } : {}),
+      stream: Boolean(body.stream)
     };
     logRequestParams('tavern-proxy', base, settings, payload);
     const result = await fetchResponseWithTimeout('/api/backends/chat-completions/generate', {
@@ -651,16 +667,17 @@ window.WORLD_ENGINE_API = (function() {
 
   async function sendApi(prompt, maxTokens, temperature, signal, settings) {
     const selectedTemperature = temperature ?? settings.temperature;
-    const configuredMaxTokens = Math.max(1, parseInt(maxTokens ?? settings.maxTokens) || 65000);
-    // 兼容旧设置：曾保存为 4096 的输出上限自动提升到 65000。
-    const selectedMaxTokens = configuredMaxTokens === 4096 ? 65000 : configuredMaxTokens;
+    const rawMax = (maxTokens !== undefined && maxTokens !== null && maxTokens !== '') ? maxTokens : settings.maxTokens;
+    const parsedMax = (rawMax === '' || rawMax === null || rawMax === undefined) ? NaN : parseInt(rawMax, 10);
+    const selectedMaxTokens = Number.isFinite(parsedMax) ? Math.max(0, parsedMax) : 8192;
+    const useStream = settings.apiStream === true && settings.apiSource !== 'tavern';
 
     const body = {
       model: settings.model || 'gpt-3.5-turbo',
       messages: [{ role: 'user', content: prompt }],
       temperature: Number.isFinite(Number(selectedTemperature)) ? Math.max(0, Number(selectedTemperature)) : 0.7,
-      max_tokens: selectedMaxTokens,
-      stream: false
+      ...(selectedMaxTokens > 0 ? { max_tokens: selectedMaxTokens } : {}),
+      stream: useStream
     };
 
     if (settings.apiSource === 'tavern') return callTavernProfile(settings, body, signal);
@@ -838,7 +855,7 @@ window.WORLD_ENGINE_API = (function() {
     throw new Error('无法解析模型列表');
   }
 
-  return { callApi, parseJSON, getSettings, fetchModelList, listApiProfiles, saveApiProfile, deleteApiProfile, getTavernProfiles,
+  return { callApi, parseJSON, getSettings, isConnectionConfigured, fetchModelList, listApiProfiles, saveApiProfile, deleteApiProfile, getTavernProfiles,
     listApiConnections, getApiErrors, clearApiErrors,
     getRoutingStatus: scope => routingStatus.get(scope || 'world') || null };
 })();

@@ -41,7 +41,8 @@ window.WORLD_ENGINE_HISTORY = (function() {
   function saveChat() {
     const context = ctx();
     try {
-      const result = typeof context.saveChat === 'function' ? context.saveChat() : context.saveMetadata?.();
+      const fn = context?.saveChatDebounced || context?.saveChatConditional || context?.saveChat || context?.saveMetadata;
+      const result = typeof fn === 'function' ? fn.call(context) : null;
       result?.catch?.(e => console.warn('[世界历史] 聊天保存失败', e));
     } catch (e) { console.warn('[世界历史] 聊天保存失败', e); }
   }
@@ -103,7 +104,14 @@ window.WORLD_ENGINE_HISTORY = (function() {
     return { base, all, active, byId, materialize };
   }
   function clearNodes(from = 0) {
-    chat().forEach((m, i) => { if (i >= from) delete m[NODES]; });
+    let cleared = false;
+    chat().forEach((m, i) => {
+      if (i >= from && m && Object.prototype.hasOwnProperty.call(m, NODES)) {
+        delete m[NODES];
+        cleared = true;
+      }
+    });
+    return cleared;
   }
   function createRoot(state, floor) {
     if (!chat().length) return null;
@@ -142,13 +150,13 @@ window.WORLD_ENGINE_HISTORY = (function() {
       processedThrough: core().hasState() ? core().loadState().processedThrough : null,
       snapshots: inv.all.length, bytes, retentionLayers: Math.max(0, parseInt(window.WORLD_ENGINE_API.getSettings().historyRetentionLayers) || 0) };
   }
-  function prune() {
+  function prune(options = {}) {
     const inv = inventory(), base = inv.base;
-    if (!base) return;
+    if (!base) return false;
     const limit = Math.max(0, parseInt(window.WORLD_ENGINE_API.getSettings().historyRetentionLayers) || 0);
     base.highWater = Math.max(base.highWater || 0, chat().length - 1);
     const cutoff = limit ? Math.max(0, base.highWater - limit + 1) : 0;
-    if (cutoff <= (base.prunedBefore || 0)) return;
+    if (cutoff <= (base.prunedBefore || 0)) return false;
     // 先解开旧链，再移动基底；绝不先删掉仍被新节点依赖的差分。
     const materialized = new Map(inv.all.map(x => [x.node.id, inv.materialize(x.node.id)]));
     const before = inv.active.filter(x => x.layer < cutoff).pop();
@@ -161,7 +169,8 @@ window.WORLD_ENGINE_HISTORY = (function() {
         node.full = materialized.get(node.id); delete node.patch; node.parentId = base.id;
       }
     }
-    saveChat();
+    if (!options.skipSave) saveChat();
+    return true;
   }
   function commit(state, options = {}) {
     if (!ready || writing || blocked || !root() || window.WORLD_ENGINE_API.getSettings().engineEnabled === false) return false;
@@ -175,7 +184,8 @@ window.WORLD_ENGINE_HISTORY = (function() {
       writing = true;
       try { state._historyEpoch = root().epoch; state._historyNodeId = root().id; core().saveState(state); }
       finally { writing = false; }
-      saveChat(); return true;
+      if (!options.skipSave) saveChat();
+      return true;
     }
     if (!message) return false;
     const inv = inventory();
@@ -203,7 +213,8 @@ window.WORLD_ENGINE_HISTORY = (function() {
       state._historyEpoch = root().epoch; state._historyNodeId = node.id;
       core().saveState(state);
     } finally { writing = false; }
-    prune(); saveChat();
+    prune({ skipSave: true });
+    if (!options.skipSave) saveChat();
     return true;
   }
   function markPending(state, options) {
@@ -235,8 +246,8 @@ window.WORLD_ENGINE_HISTORY = (function() {
     const prior = selected ? inv.materialize(selected.node.parentId) : null;
     serial++; blocked = false;
     install(value, layer, nodeId, prior?.state || null);
-    if (options.truncate) clearNodes(target + 1);
-    saveChat();
+    const cleared = options.truncate ? clearNodes(target + 1) : false;
+    if (cleared && !options.skipSave) saveChat();
     return { ok: true, layer };
   }
   function rebase() {
@@ -249,16 +260,18 @@ window.WORLD_ENGINE_HISTORY = (function() {
     serial++; blocked = false;
     if (window.WORLD_ENGINE_API.getSettings().engineEnabled === false) return;
     if (!chat().length || core().getChatId() === 'default') return;
+    let chatDirty = false;
     if (!root()) {
       const state = core().hasState() ? core().loadState() : null;
       const cp = core().restoreCheckpoint();
       const legacy = state && Number.isFinite(Number(state.chatLayer)) ? state : null;
       const baseline = legacy && cp && Number.isFinite(Number(cp.chatLayer)) && cp.chatLayer < state.chatLayer ? cp : legacy;
       createRoot(baseline || core().getDefaultState(), baseline ? Number(baseline.chatLayer) : -1);
-      if (legacy && Number(legacy.chatLayer) > root().floor && chat()[legacy.chatLayer]) commit(legacy);
-      prune(); saveChat();
+      if (legacy && Number(legacy.chatLayer) > root().floor && chat()[legacy.chatLayer]) commit(legacy, { skipSave: true });
+      chatDirty = true;
     }
-    const ownerChanged = root().ownerChatId !== core().getChatId();
+    const currentChatId = core().getChatId();
+    const ownerChanged = root().ownerChatId !== currentChatId;
     const inv = inventory(), last = inv.active[inv.active.length - 1], id = last?.node.id || root().id;
     const state = core().hasState() ? core().loadState() : null;
     const pending = state?._historyPending;
@@ -266,21 +279,27 @@ window.WORLD_ENGINE_HISTORY = (function() {
       pending.version === versionId(chat()[pending.layer]) && state._historyNodeId === id) {
       writing = true;
       try { window.WORLD_ENGINE_LEDGER?.recordChanges?.(state); } finally { writing = false; }
-      commit(state, { layer: pending.layer, fromLayer: pending.fromLayer, batched: pending.batched });
+      if (commit(state, { layer: pending.layer, fromLayer: pending.fromLayer, batched: pending.batched, skipSave: true })) {
+        chatDirty = true;
+      }
     } else if (root().floor > chat().length - 1 || ownerChanged || state?._historyEpoch !== root().epoch || state?._historyNodeId !== id) {
-      const result = restoreToLayer(chat().length - 1);
+      const result = restoreToLayer(chat().length - 1, { skipSave: true });
       if (!result.ok) {
         blocked = true;
         writing = true;
         try {
           const empty = core().getDefaultState(); empty.worldDigest = '该位置的世界历史未保存或已清理，请选择范围重建。';
           core().saveState(empty); core().clearCheckpoint();
-          store().removeItem('world_engine_' + core().getChatId() + '_backfill');
+          store().removeItem('world_engine_' + currentChatId + '_backfill');
         } finally { writing = false; }
       }
     }
-    root().ownerChatId = core().getChatId();
-    prune(); saveChat();
+    if (ownerChanged) {
+      root().ownerChatId = currentChatId;
+      chatDirty = true;
+    }
+    if (prune({ skipSave: true })) chatDirty = true;
+    if (chatDirty) saveChat();
   }
   function captureGuard(layer) {
     const generation = serial, id = core().getChatId(), message = chat()[layer], version = versionId(message, true);

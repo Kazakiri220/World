@@ -5,7 +5,8 @@
 
   // ST 会在正式组装 prompt 前 await 此函数；这里只撤下失效摘要并恢复原文，绝不调用 API。
   // 历史记忆的 API 修复统一留到本轮 AI 回复完成后执行。
-  window.worldEngineMemoryGenerateInterceptor = async function(_chat, _contextSize, _abort, _type) {
+  window.worldEngineMemoryGenerateInterceptor = async function(_chat, _contextSize, _abort, type) {
+    if (type === 'quiet' || type === 'impersonate') return;
     try {
       await window.MEMORY_ENGINE?.prepareHistoryForGeneration?.();
     } catch (error) {
@@ -227,7 +228,23 @@
       let isEvolving = false;
       let autoEvolveTimer = null;
       let lastProcessedMessageKey = '';
+      let lastInjectionRecord = null;
       const AUTO_EVOLVE_DELAY = 1500;
+
+      function getAutoEvolveDelayMs() {
+        const configured = Number(api.getSettings(true).autoEvolveDelayMs);
+        return Number.isFinite(configured) && configured >= 0 ? Math.round(configured) : AUTO_EVOLVE_DELAY;
+      }
+
+      function isTavernGenerating() {
+        try {
+          if (typeof document === 'undefined' || !document.getElementById) return false;
+          const stopBtn = document.getElementById('mes_stop');
+          return Boolean(stopBtn && stopBtn.offsetParent);
+        } catch (_) {
+          return false;
+        }
+      }
 
       // ========== 注入管理 ==========
       const INJECTION_NAME = 'world-engine-world';
@@ -311,10 +328,10 @@
 
           const context = inject.buildContext(state, tags);
 
-          // 只在使用当前状态时写回（存档点状态不应被覆盖）
-          if (!stateOverride && core.hasState()) {
-            state.lastInjection = { timestamp: Date.now(), round: currentRound, context, tagsUsed: tags };
-            core.saveState(state);
+          // 只记录内存调试快照，避免每次组装正文前整份写入存储与触发历史/同步检查
+          if (!stateOverride) {
+            lastInjectionRecord = { timestamp: Date.now(), round: currentRound, context, tagsUsed: tags };
+            state.lastInjection = lastInjectionRecord;
           }
 
           registerInjection(context);
@@ -413,17 +430,25 @@
         const messageKey = getMessageKey(ctx, chat, lastMsg);
         autoEvolveTimer = setTimeout(
           () => runAutoEvolution(messageKey, aiMsg),
-          AUTO_EVOLVE_DELAY
+          getAutoEvolveDelayMs()
         );
       }
 
-      async function runAutoEvolution(expectedKey, expectedText) {
+      async function runAutoEvolution(expectedKey, expectedText, deferCount = 0) {
         autoEvolveTimer = null;
         if (api.getSettings(true).engineEnabled === false) return;
         if (window.WORLD_ENGINE_HISTORY?.isBlocked?.()) return;
         if (isEvolving || lastProcessedMessageKey === expectedKey) return;
         // 已有推演（如手动触发）在跑：跳过本次自动推演，避免 evolve() 因 busy 返回 false 被误报为「推演失败」
         if (evolution.isRunning && evolution.isRunning()) return;
+        if (typeof api.isConnectionConfigured === 'function' && !api.isConnectionConfigured()) return;
+        if (deferCount < 20 && isTavernGenerating()) {
+          autoEvolveTimer = setTimeout(
+            () => runAutoEvolution(expectedKey, expectedText, deferCount + 1),
+            Math.max(1500, getAutoEvolveDelayMs())
+          );
+          return;
+        }
 
         const ctx = SillyTavern.getContext();
         const chat = ctx?.chat || [];
@@ -766,7 +791,7 @@
       //   type==='swipe'|'regenerate' → 重 roll，注入存档点（这层正文产生前的世界状态）。
       //   dryRun（数据库类插件的预热/算 token 生成）→ 不动注入，避免「生成完又注入一遍」。
       function onGenerationStarted(type, _opts, dryRun) {
-        if (dryRun) return; // 预热轮不重判注入
+        if (dryRun || type === 'quiet' || type === 'impersonate') return; // 预热轮及静默/辅助生成不重判注入
         clearAutoEvolveTimer();
         if (api.getSettings(true).engineEnabled === false) { unregisterInjection(); return; }
         const isReroll = (type === 'swipe' || type === 'regenerate');
@@ -802,7 +827,7 @@
       // 初始化时立即按对话层数选择注入状态
       applyInjectionForCurrentRound();
       // 暴露按对话层数选择的注入入口供手动调用
-      window.WORLD_ENGINE = { applyInjection: applyInjectionForCurrentRound, manualEvolve, manualTimeEvolve, manualMemoryLink };
+      window.WORLD_ENGINE = { applyInjection: applyInjectionForCurrentRound, manualEvolve, manualTimeEvolve, getLastInjection: () => lastInjectionRecord, manualMemoryLink };
 
       // ========== 添加面板入口按钮到酒馆输入栏 ==========
       // 已移至 world-engine-ui.js 的 buildInputButton()

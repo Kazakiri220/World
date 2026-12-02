@@ -1028,6 +1028,23 @@ window.MEMORY_ENGINE = (function() {
   async function autoExtract() {
     const st = settings();
     if (st.engineEnabled === false || running || backfillRunning || reconciling) return;
+    if (typeof window.WORLD_ENGINE_API?.isConnectionConfigured === 'function'
+      && !window.WORLD_ENGINE_API.isConnectionConfigured(st)) return;
+    if (window.WORLD_ENGINE_EVOLUTION?.isRunning?.()) {
+      const waitController = new AbortController();
+      abortController = waitController;
+      const deadline = Date.now() + Math.max(10000, Number(st.apiTimeoutMs) || 120000);
+      try {
+        while (window.WORLD_ENGINE_EVOLUTION?.isRunning?.() && !waitController.signal.aborted && Date.now() < deadline) {
+          await delay(100);
+        }
+      } finally {
+        if (abortController === waitController) abortController = null;
+      }
+      if (waitController.signal.aborted) return { skipped: true, reason: 'aborted' };
+      const latestSettings = settings();
+      if (latestSettings.engineEnabled === false || running || backfillRunning || reconciling) return;
+    }
     // 历史正文修复必须等本轮 AI 回复完成后才请求 API；手动提取模式也照常修复历史。
     await reconcileHistory();
     if (st.evolveMode !== 'auto') return;
@@ -1984,7 +2001,10 @@ window.MEMORY_ENGINE = (function() {
         schedulePreparation(50);
       }));
       ctx.eventSource.on(types.GENERATION_STARTED || 'generation_started', guardEvent('生成开始', (type, _opts, dryRun) => {
-        if (!dryRun) applyInjection({ isReroll: type === 'swipe' || type === 'regenerate' });
+        if (dryRun || type === 'quiet' || type === 'impersonate') return;
+        clearTimeout(autoTimer);
+        if (!backfillRunning) abortController?.abort();
+        applyInjection({ isReroll: type === 'swipe' || type === 'regenerate' });
       }));
     }
     try { applyInjection(); }

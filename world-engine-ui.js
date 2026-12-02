@@ -989,14 +989,6 @@ window.WORLD_ENGINE_UI = (function() {
     { key: 'mechanics', label: '本地机制', icon: 'fa-dice' },
     { key: 'archive',   label: '存档系统', icon: 'fa-box-archive' }
   ];
-  const _LEGACY_MEMORY_TABS = [
-
-    { key: 'mechanics', label: '本地机制' },
-    { key: 'archive', label: '存档' },
-    { key: 'worldbook', label: '世界书' },
-    { key: 'debug', label: '调试' },
-    { key: 'about', label: '关于' }
-  ];
 
   function renderMemoryDebug() {
     const engine = window.MEMORY_ENGINE;
@@ -1080,6 +1072,17 @@ window.WORLD_ENGINE_UI = (function() {
         + '<button class="we-icon-btn" data-memory-snap-action="delete" title="删除"><i class="fa-solid fa-trash"></i></button>'
         + '</div></div>';
     }).join('');
+  }
+
+  function renderFilterStatus(v, prefix, statusId = 'we-filter-status') {
+    const el = document.getElementById(statusId);
+    if (!el) return;
+    const pfx = prefix || '';
+    if (!v || (!v.ok && !v.bad.length)) { el.textContent = pfx + '（未填写正则）'; return; }
+    if (!v.bad.length) { el.textContent = pfx + `✅ ${v.ok} 条全部生效`; return; }
+    let s = pfx + `⚠️ ${v.ok} 条生效 / ${v.bad.length} 条失败：`;
+    for (const b of v.bad) s += `\n行 ${b.line} 「${b.raw}」无效：${b.reason}`;
+    el.textContent = s;
   }
 
   function bindFilterControls(scope) {
@@ -1206,7 +1209,8 @@ window.WORLD_ENGINE_UI = (function() {
     const summaryBackfillSmallEveryX = Math.max(1, parseInt(settings.summaryBackfillSmallEveryX) || 5);
     const summaryBackfillBigEveryX = Math.max(1, parseInt(settings.summaryBackfillBigEveryX) || 5);
     const apiTemperature = Number.isFinite(Number(settings.temperature)) ? Math.max(0, Number(settings.temperature)) : 0.2;
-    const apiMaxTokens = Math.max(1, parseInt(settings.maxTokens) || 65000);
+    const parsedMaxTokens = (settings.maxTokens === '' || settings.maxTokens === null || settings.maxTokens === undefined) ? NaN : parseInt(settings.maxTokens, 10);
+    const apiMaxTokens = Number.isFinite(parsedMaxTokens) ? Math.max(0, parsedMaxTokens) : 8192;
     const apiTimeoutSec = Math.max(0, Math.round((Number.isFinite(Number(settings.apiTimeoutMs)) ? Number(settings.apiTimeoutMs) : 120000) / 1000));
 
     const apiBody = `
@@ -1248,7 +1252,14 @@ window.WORLD_ENGINE_UI = (function() {
       </div>
       <div class="we-input-group" style="display:flex;gap:6px;">
         <div style="flex:1;"><label>温度</label><input type="number" id="we-temperature" min="0" step="0.1" value="${apiTemperature}" style="width:100%;"></div>
-        <div style="flex:1;"><label>最大输出 token</label><input type="number" id="we-max-tokens" min="1" step="1" value="${apiMaxTokens}" style="width:100%;"></div>
+        <div style="flex:1;"><label>最大输出 token</label><input type="number" id="we-max-tokens" min="0" step="1" value="${apiMaxTokens}" style="width:100%;"></div>
+      </div>
+      <div class="we-input-group">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="we-api-stream" ${settings.apiStream === true ? 'checked' : ''}>
+          流式接收响应（stream: true）
+        </label>
+        <div style="font-size:11px;color:var(--we-text3);margin-top:3px;">直连或经酒馆代理遇到长耗时空闲超时断连时建议开启（酒馆连接配置固定非流式）。最大输出 token 填 0 表示不传 max_tokens，由上游决定。</div>
       </div>
       <div class="we-input-group">
         <label>请求超时（秒）</label>
@@ -1558,24 +1569,6 @@ window.WORLD_ENGINE_UI = (function() {
         + sec('set-memory-data', '记忆数据导入/导出', dataBody)
         + sec('set-memory-debug', '记忆推演调试', '<button class="we-btn" id="we-memory-export-diag" style="width:100%;margin-bottom:8px;">导出诊断包</button><div id="we-memory-debug-render">' + renderMemoryDebug() + '</div>')
         + memoryAboutBody,
-    };
-    const _legacyMemoryPanelContent = { common: ''
-        + sec('set-memory-evolve', '记忆提取与事件整理', modeBody)
-        + sec('set-memory-inject', '记忆信息注入', injectBody),
-      mechanics: sec('set-memory-mechanics', '正文保留与推演参考', mechanicsBody),
-      link: sec('set-memory-link', '向世界引擎联动', linkBody),
-      advanced: sec('set-memory-retry', 'API 自动重试', retryBody)
-        + sec('set-memory-blacklist', '人物与实体黑名单', blacklistBody)
-        + sec('set-memory-backfill', '批量重填记忆推演', backfillBody)
-        + sec('set-memory-filter', '输入过滤器', filterBody)
-        + sec('set-memory-display', '界面显示', displayBody)
-        + sec('set-memory-tone', '附加提示词', toneBody),
-      archive: sec('set-memory-archive', '记忆缓存与存档', archiveBody)
-        + sec('set-memory-data', '记忆数据导入/导出', dataBody)
-        + renderMemoryCheckpointSection(),
-      worldbook: sec('set-memory-worldbook-enabled', '世界书总开关', memoryWorldbookBody) + worldbook,
-      debug: sec('set-memory-debug', '记忆推演调试', '<button class="we-btn" id="we-memory-export-diag" style="width:100%;margin-bottom:8px;">导出诊断包</button><div id="we-memory-debug-render">' + renderMemoryDebug() + '</div>'),
-      about: memoryAboutBody
     };
 
     if (!MEMORY_SETTINGS_TABS.some(tab => tab.key === _memorySettingsTab)) _memorySettingsTab = 'conn';
@@ -2304,16 +2297,6 @@ window.WORLD_ENGINE_UI = (function() {
     { key: 'evolve',    label: '推演注入', icon: 'fa-bolt' },
     { key: 'mechanics', label: '本地机制', icon: 'fa-dice' },
     { key: 'archive',   label: '存档系统', icon: 'fa-box-archive' }
-  ];
-  const _LEGACY_SETTINGS_TABS = [
-    { key: 'common',    label: '常用' },
-    { key: 'link',      label: '联动' },
-    { key: 'advanced',  label: '高级' },
-    { key: 'mechanics', label: '本地机制' },
-    { key: 'archive',   label: '存档' },
-    { key: 'worldbook', label: '世界书' },
-    { key: 'debug',     label: '调试' },
-    { key: 'about',     label: '关于' }
   ];
   let _settingsTab = 'conn';
   let _memorySettingsTab = 'conn';
@@ -4017,7 +4000,8 @@ window.WORLD_ENGINE_UI = (function() {
       apiProfileId: choice.startsWith('custom:') ? choice.slice(7) : '',
       tavernProfileId: choice.startsWith('tavern:') ? choice.slice(7) : '',
       apiUrl: gv('we-api-url'), apiKey: gv('we-api-key'), model: gv('we-model') || 'gpt-3.5-turbo',
-      connectionMode: gv('we-connection-mode') === 'proxy' ? 'proxy' : 'direct'
+      connectionMode: gv('we-connection-mode') === 'proxy' ? 'proxy' : 'direct',
+      apiStream: document.getElementById('we-api-stream')?.checked === true
     };
   }
 
@@ -4109,9 +4093,11 @@ window.WORLD_ENGINE_UI = (function() {
     const lastDayVal = (core.getLastStoryDay && core.getLastStoryDay() != null) ? core.getLastStoryDay() : '';
     const tv = (k, d) => (settings[k] != null && settings[k] !== '') ? settings[k] : d;
     const apiTemperature = Number.isFinite(Number(settings.temperature)) ? Math.max(0, Number(settings.temperature)) : 0.7;
-    const apiMaxTokens = Math.max(1, parseInt(settings.maxTokens) || 65000);
+    const parsedMaxTokens = (settings.maxTokens === '' || settings.maxTokens === null || settings.maxTokens === undefined) ? NaN : parseInt(settings.maxTokens, 10);
+    const apiMaxTokens = Number.isFinite(parsedMaxTokens) ? Math.max(0, parsedMaxTokens) : 8192;
     const apiTimeoutMs = Number.isFinite(Number(settings.apiTimeoutMs)) ? Number(settings.apiTimeoutMs) : 120000;
     const apiTimeoutSec = Math.max(0, Math.round(apiTimeoutMs / 1000));
+    const autoEvolveDelaySec = (Number.isFinite(Number(settings.autoEvolveDelayMs)) ? Math.max(0, Number(settings.autoEvolveDelayMs)) : 1500) / 1000;
     const injectMaxChars = Number.isFinite(Number(settings.injectMaxChars)) ? Math.max(0, Math.floor(Number(settings.injectMaxChars))) : 5000;
 
     const sec = (id, title, body) =>
@@ -4166,8 +4152,15 @@ window.WORLD_ENGINE_UI = (function() {
         </div>
         <div style="flex:1;">
           <label>最大输出 token</label>
-          <input type="number" id="we-max-tokens" min="1" step="1" value="${apiMaxTokens}" style="width:100%;">
+          <input type="number" id="we-max-tokens" min="0" step="1" value="${apiMaxTokens}" style="width:100%;">
         </div>
+      </div>
+      <div class="we-input-group">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="we-api-stream" ${settings.apiStream === true ? 'checked' : ''}>
+          流式接收响应（stream: true）
+        </label>
+        <div style="font-size:11px;color:var(--we-text3);margin-top:3px;">直连或经酒馆代理遇到长耗时空闲超时断连时建议开启（酒馆连接配置固定非流式）。最大输出 token 填 0 表示不传 max_tokens，由上游决定。</div>
       </div>
       <div class="we-input-group">
         <label>请求超时（秒）</label>
@@ -4257,6 +4250,11 @@ window.WORLD_ENGINE_UI = (function() {
           <input type="number" id="we-time-current" step="any" value="${lastDayVal}" placeholder="保存即判断是否推演" style="width:100%;">
           <div style="font-size:11px;color:var(--we-text3);margin-top:3px;">保存后：与基准时间相减，够 N 天则立即推演。三个时间框都只在有值时写入，写错可关闭插件重开重填。</div>
         </div>
+      </div>
+      <div class="we-input-group" id="we-auto-delay-group" style="${mode === 'manual' ? 'display:none;' : ''}">
+        <label>自动推演触发延迟（秒）</label>
+        <input type="number" id="we-auto-evolve-delay-sec" min="0" step="0.5" value="${autoEvolveDelaySec}" style="width:100%;">
+        <div style="font-size:11px;color:var(--we-text3);margin-top:3px;">AI 回复结束后等待几秒再启动自动推演。默认 1.5 秒；若同轮搭配数据库填表插件使用，建议设为 15–30 秒错峰，避免同时抢连接或并发写聊天。</div>
       </div>`;
 
     const filterBody = `
@@ -5465,196 +5463,6 @@ window.WORLD_ENGINE_UI = (function() {
     const refreshBtn = document.getElementById('we-btn-refresh');
     if (refreshBtn) refreshBtn.onclick = () => refresh();
 
-    // 旧版内联绑定保留一个版本作兼容参考，但运行时统一走 bindFilterControls(scope)。
-    if (false) {
-    // —— 正则过滤：状态行渲染 + 测试按钮 ——
-    // 把 core.validateFilterRegex 的结果写成 we-hint 状态行（复用 chatcache/backfill 的 we-hint 范式）。
-    function renderFilterStatus(v, prefix) {
-      const el = document.getElementById('we-filter-status');
-      if (!el) return;
-      const pfx = prefix || '';
-      if (!v || (!v.ok && !v.bad.length)) { el.textContent = pfx + '（未填写正则）'; return; }
-      if (!v.bad.length) { el.textContent = pfx + `✅ ${v.ok} 条全部生效`; return; }
-      let s = pfx + `⚠️ ${v.ok} 条生效 / ${v.bad.length} 条失败：`;
-      for (const b of v.bad) s += `\n行 ${b.line} 「${b.raw}」无效：${b.reason}`;
-      el.textContent = s;
-    }
-
-    const testBtn = document.getElementById('we-btn-filter-test');
-    if (testBtn) {
-      testBtn.onclick = () => {
-        const core = window.WORLD_ENGINE_CORE;
-        const raw = (document.getElementById('we-filter-regex')?.value) || '';
-        if (!raw.trim()) { showToast('未填写正则', true); renderFilterStatus(null); return; }
-        if (!core || !core.validateFilterRegex) { showToast('core 模块不可用', true); return; }
-        const v = core.validateFilterRegex(raw);
-        if (v.bad.length) { renderFilterStatus(v, '测试中止——'); showToast(`有 ${v.bad.length} 条正则无效，请先修正`, true); return; }
-        // 取最近一条非空对话文本（不限 user/ai，沿用 manualEvolve 取 chat 的范式）
-        let sample = '';
-        try {
-          const ctx = SillyTavern.getContext();
-          const chat = (ctx && ctx.chat) || [];
-          for (let i = chat.length - 1; i >= 0; i--) {
-            const t = chat[i] && String(chat[i].mes || '').trim();
-            if (t) { sample = String(chat[i].mes); break; }
-          }
-        } catch (e) {}
-        if (!sample) { showToast('当前聊天没有可测试的文本', true); return; }
-        // 跑过滤 + 按顺序累计删除处数（与 filterDialogue 同序：每条在前一条的结果上 replace）
-        let removed = 0, work = sample;
-        for (const e of v.entries) {
-          try {
-            const re = new RegExp(e.pattern, e.flags);
-            let m, n = 0;
-            while ((m = re.exec(work)) !== null) { n++; if (m.index === re.lastIndex) re.lastIndex++; }
-            work = work.replace(re, '');
-            removed += n;
-          } catch (err) { /* 不会进入 */ }
-        }
-        const filtered = work;
-        const before = sample.slice(0, 60), after = filtered.slice(0, 60);
-        const el = document.getElementById('we-filter-status');
-        if (el) el.textContent = `已删除 ${removed} 处。\n前: ${before}${sample.length > 60 ? '…' : ''}\n后: ${after}${filtered.length > 60 ? '…' : ''}`;
-        showToast(`已删除 ${removed} 处`);
-      };
-    }
-
-    // —— 正则过滤「简单模式」：勾选标签自动生成 <tag>[\s\S]*?</tag>\n? ——
-    // 解耦：底层仍是 #we-filter-regex 文本框(evolveFilterRegex 字段)为唯一真相源。
-    //   勾选 ↔ 文本框双向同步；非 <tag> 形式的行(用户手写杂项)原样保留，不进勾选清单。
-    // 反解析只认标准 <tag>...</tag> 形式；带 ~? / 带属性 / /pat/g / 纯 pattern 杂项 → 视为高级手写，保留。
-    const SIMPLE_TAG_LINE = /^<([a-zA-Z_][\w-]*)>[\s\S]*?<\/\1>(?:\\n\?)?$/;
-    const SCAN_TAG_RE = /<([a-zA-Z_][\w-]*)/g;
-
-    // 当前标签清单：{ name, checked }[]。无状态派生物，从 textarea 反解析 + 扫描/手动添加累积。
-    let _filterTags = [];
-
-    // 从 textarea 反解析出标准 <tag> 形式的勾选标签（非标准行视为高级手写，返回 tags + 保留的杂项行）
-    function parseTextareaTags(raw) {
-      const tags = [];
-      const advanced = [];
-      for (const line of String(raw || '').split('\n')) {
-        const m = line.match(SIMPLE_TAG_LINE);
-        if (m) { if (!tags.includes(m[1])) tags.push(m[1]); }
-        else if (line.trim()) advanced.push(line);
-      }
-      return { tags, advanced };
-    }
-
-    // 勾选标签 → 生成标准模板行；与高级手写行合并写回 textarea
-    function writeTextareaFromTags(checkedTags, advancedLines) {
-      const tagLines = checkedTags.map(t => `<${t}>[\\s\\S]*?</${t}>\\n?`);
-      const all = tagLines.concat(advancedLines);
-      const ta = document.getElementById('we-filter-regex');
-      if (ta) ta.value = all.join('\n');
-    }
-
-    // 渲染勾选清单 chip 列表
-    function renderFilterTags() {
-      const box = document.getElementById('we-filter-tags');
-      if (!box) return;
-      box.innerHTML = '';
-      for (const t of _filterTags) {
-        const chip = document.createElement('label');
-        chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border:1px solid var(--we-border,#3a3a3a);border-radius:3px;font-size:12px;cursor:pointer;';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.checked = !!t.checked;
-        cb.onchange = () => {
-          t.checked = cb.checked;
-          syncTextareaFromTags();
-        };
-        const name = document.createElement('span'); name.textContent = t.name;
-        const del = document.createElement('span');
-        del.textContent = '✕'; del.style.cssText = 'color:var(--we-text3);cursor:pointer;margin-left:2px;';
-        del.onclick = (e) => { e.preventDefault(); _filterTags = _filterTags.filter(x => x.name !== t.name); renderFilterTags(); syncTextareaFromTags(); };
-        chip.appendChild(cb); chip.appendChild(name); chip.appendChild(del);
-        box.appendChild(chip);
-      }
-    }
-
-    // 勾选变化 → 写回 textarea（保留高级手写行）
-    function syncTextareaFromTags() {
-      const ta = document.getElementById('we-filter-regex');
-      const raw = ta ? ta.value : '';
-      const { advanced } = parseTextareaTags(raw);
-      const checked = _filterTags.filter(t => t.checked).map(t => t.name);
-      writeTextareaFromTags(checked, advanced);
-    }
-
-    // textarea 手改 → 反解析更新勾选清单（保留清单里已有的非标准标签的勾选态）
-    let _taSyncTimer = null;
-    function syncTagsFromTextarea() {
-      const ta = document.getElementById('we-filter-regex');
-      if (!ta) return;
-      const { tags } = parseTextareaTags(ta.value);
-      // tags 是 textarea 里标准 <tag> 行对应的标签名（视为已勾选）
-      const tagSet = new Set(tags);
-      // 已在清单里的：按 textarea 是否还认它更新 checked；不在清单里的标准标签：加进去（勾选）
-      for (const t of _filterTags) t.checked = tagSet.has(t.name);
-      for (const name of tags) {
-        if (!_filterTags.some(t => t.name === name)) _filterTags.push({ name, checked: true });
-      }
-      renderFilterTags();
-    }
-
-    // 扫描最新一条 AI 回复，提取其中出现的 <xxx 标签名
-    function scanTagsFromLastAI() {
-      let text = '';
-      try {
-        const ctx = SillyTavern.getContext();
-        const chat = (ctx && ctx.chat) || [];
-        for (let i = chat.length - 1; i >= 0; i--) {
-          const m = chat[i];
-          if (m && !m.is_user && String(m.mes || '').trim()) { text = String(m.mes); break; }
-        }
-      } catch (e) {}
-      if (!text) { showToast('未找到 AI 回复', true); return; }
-      const found = [];
-      let m;
-      SCAN_TAG_RE.lastIndex = 0;
-      while ((m = SCAN_TAG_RE.exec(text)) !== null) {
-        const name = m[1];
-        if (name && !found.includes(name)) found.push(name);
-      }
-      if (!found.length) { showToast('最新 AI 回复里没发现标签', true); return; }
-      // 合并进清单：已有的保留勾选态，新发现的默认勾选
-      for (const name of found) {
-        if (!_filterTags.some(t => t.name === name)) _filterTags.push({ name, checked: true });
-      }
-      renderFilterTags();
-      syncTextareaFromTags();
-      showToast(`扫描到 ${found.length} 个标签`);
-    }
-
-    // 绑定：扫描按钮
-    const scanBtn = document.getElementById('we-btn-filter-scan');
-    if (scanBtn) scanBtn.onclick = scanTagsFromLastAI;
-
-    // 绑定：手动添加
-    const addBtn = document.getElementById('we-btn-filter-add');
-    const addInput = document.getElementById('we-filter-add-input');
-    function doAddTag() {
-      const v = (addInput && addInput.value || '').trim();
-      if (!v) return;
-      if (!/^[a-zA-Z_][\w-]*$/.test(v)) { showToast('标签名无效（只允许字母数字下划线连字符）', true); return; }
-      if (!_filterTags.some(t => t.name === v)) _filterTags.push({ name: v, checked: true });
-      if (addInput) addInput.value = '';
-      renderFilterTags();
-      syncTextareaFromTags();
-    }
-    if (addBtn) addBtn.onclick = doAddTag;
-    if (addInput) addInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAddTag(); } });
-
-    // 绑定：textarea 手改 → 反解析更新勾选（防抖）
-    const filterTa = document.getElementById('we-filter-regex');
-    if (filterTa) filterTa.addEventListener('input', () => {
-      clearTimeout(_taSyncTimer);
-      _taSyncTimer = setTimeout(syncTagsFromTextarea, 300);
-    });
-
-    // 初始化：打开设置页时从已存字段反解析出勾选状态
-    syncTagsFromTextarea();
-    }
     bindFilterControls('world');
     bindFilterControls('memory');
 
@@ -5689,6 +5497,7 @@ window.WORLD_ENGINE_UI = (function() {
         const gv = id => document.getElementById(id)?.value;
         const memoryCurrent = window.MEMORY_ENGINE_SETTINGS?.getSettings(true) || {};
         const temperatureRaw = parseFloat(gv('we-temperature'));
+        const maxTokensRaw = parseInt(gv('we-max-tokens'), 10);
         const timeoutSecRaw = parseFloat(gv('we-api-timeout-sec'));
         const memorySettings = {
           ...memoryCurrent,
@@ -5699,7 +5508,7 @@ window.WORLD_ENGINE_UI = (function() {
           apiKey: gv('we-api-key') || '',
           model: gv('we-model') || 'gpt-3.5-turbo',
           temperature: Number.isFinite(temperatureRaw) ? Math.max(0, temperatureRaw) : 0.2,
-          maxTokens: Math.max(1, parseInt(gv('we-max-tokens')) || 65000),
+          maxTokens: Number.isFinite(maxTokensRaw) ? Math.max(0, maxTokensRaw) : 8192,
           apiTimeoutMs: Number.isFinite(timeoutSecRaw) ? Math.max(0, Math.round(timeoutSecRaw * 1000)) : 120000,
           connectionMode: document.getElementById('we-connection-mode')?.value === 'proxy' ? 'proxy' : 'direct',
           evolveMode: gv('we-memory-evolve-mode') === 'manual' ? 'manual' : 'auto',
@@ -5734,8 +5543,17 @@ window.WORLD_ENGINE_UI = (function() {
           backfillRetries: Math.max(0, parseInt(gv('we-memory-backfill-retries')) || 0)
         };
         window.MEMORY_ENGINE_SETTINGS?.saveSettings(memorySettings);
+        let _memoryFilterBad = 0;
+        try {
+          const _core = window.WORLD_ENGINE_CORE;
+          if (_core && _core.validateFilterRegex) {
+            const _v = _core.validateFilterRegex(memorySettings.filterRegex);
+            renderFilterStatus(_v, '已保存：', 'we-memory-filter-status');
+            _memoryFilterBad = _v.bad.length;
+          }
+        } catch (e) { /* 校验失败不影响保存 */ }
         window.MEMORY_ENGINE?.applyInjection?.();
-        showToast('设置已保存');
+        showToast(_memoryFilterBad > 0 ? `已保存，但有 ${_memoryFilterBad} 条正则无效` : '设置已保存', _memoryFilterBad > 0);
       };
     }
 
@@ -5894,7 +5712,9 @@ window.WORLD_ENGINE_UI = (function() {
         const _modeRaw = document.getElementById('we-evolve-mode')?.value;
         const gv = id => document.getElementById(id)?.value;
         const temperatureRaw = parseFloat(gv('we-temperature'));
+        const maxTokensRaw = parseInt(gv('we-max-tokens'), 10);
         const timeoutSecRaw = parseFloat(gv('we-api-timeout-sec'));
+        const autoDelaySecRaw = parseFloat(gv('we-auto-evolve-delay-sec'));
         const ns = {
           ...(window.WORLD_ENGINE_API ? window.WORLD_ENGINE_API.getSettings(true) : {}),
           engineEnabled: document.getElementById('we-world-engine-enabled')?.checked !== false,
@@ -5904,7 +5724,7 @@ window.WORLD_ENGINE_UI = (function() {
           apiKey: document.getElementById('we-api-key')?.value || '',
           model: document.getElementById('we-model')?.value || 'gpt-3.5-turbo',
           temperature: Number.isFinite(temperatureRaw) ? Math.max(0, temperatureRaw) : 0.7,
-          maxTokens: Math.max(1, parseInt(gv('we-max-tokens')) || 65000),
+          maxTokens: Number.isFinite(maxTokensRaw) ? Math.max(0, maxTokensRaw) : 8192,
           apiAutoRetries: Math.max(0, parseInt(gv('we-api-auto-retries')) || 0),
           apiTimeoutMs: Number.isFinite(timeoutSecRaw) ? Math.max(0, Math.round(timeoutSecRaw * 1000)) : 120000,
           connectionMode: document.getElementById('we-connection-mode')?.value === 'proxy' ? 'proxy' : 'direct',
@@ -5919,6 +5739,7 @@ window.WORLD_ENGINE_UI = (function() {
           evolveEveryX: Math.max(1, parseInt(document.getElementById('we-evolve-everyx')?.value) || 1),
           evolveReadRounds: Math.max(1, parseInt(document.getElementById('we-evolve-readrounds')?.value) || 1),
           manualReadRounds: Math.max(1, parseInt(document.getElementById('we-manual-readrounds')?.value) || 1),
+          autoEvolveDelayMs: Number.isFinite(autoDelaySecRaw) ? Math.max(0, Math.round(autoDelaySecRaw * 1000)) : 1500,
           evolveFilterRegex: gv('we-filter-regex') || '',
           displayMode: document.getElementById('we-display-mode')?.value === 'expand' ? 'expand' : 'mask',
           // 按时间模式
@@ -6033,7 +5854,31 @@ window.WORLD_ENGINE_UI = (function() {
         if (g3) g3.style.display = manualShow;
         const g4 = document.getElementById('we-evolve-time-group');
         if (g4) g4.style.display = timeShow;
+        const gDelay = document.getElementById('we-auto-delay-group');
+        if (gDelay) gDelay.style.display = v === 'manual' ? 'none' : '';
       };
+    }
+
+    const evolveEveryXInput = document.getElementById('we-evolve-everyx');
+    const evolveReadRoundsInput = document.getElementById('we-evolve-readrounds');
+    if (evolveEveryXInput && evolveReadRoundsInput) {
+      let prevEveryX = Math.max(1, parseInt(evolveEveryXInput.value, 10) || 1);
+      evolveReadRoundsInput.max = String(prevEveryX);
+      const syncReadRoundsBounds = (commitInvalid) => {
+        const rawX = parseInt(evolveEveryXInput.value, 10);
+        if (!Number.isFinite(rawX) || rawX < 1) {
+          if (!commitInvalid) return;
+        }
+        const nextX = Math.max(1, rawX || 1);
+        evolveReadRoundsInput.max = String(nextX);
+        const curRead = Math.max(1, parseInt(evolveReadRoundsInput.value, 10) || 1);
+        if (curRead === prevEveryX || curRead > nextX) {
+          evolveReadRoundsInput.value = String(nextX);
+        }
+        prevEveryX = nextX;
+      };
+      evolveEveryXInput.addEventListener('input', () => syncReadRoundsBounds(false));
+      evolveEveryXInput.addEventListener('change', () => syncReadRoundsBounds(true));
     }
 
     const worldbookList = document.getElementById('we-worldbook-list');
@@ -6305,7 +6150,10 @@ window.WORLD_ENGINE_UI = (function() {
           temperature: Number.isFinite(parseFloat(document.getElementById('we-temperature')?.value))
             ? Math.max(0, parseFloat(document.getElementById('we-temperature')?.value))
             : (requestScope === 'memory' ? 0.2 : 0.7),
-          maxTokens: Math.max(1, parseInt(document.getElementById('we-max-tokens')?.value) || 65000),
+          maxTokens: (() => {
+            const raw = parseInt(document.getElementById('we-max-tokens')?.value, 10);
+            return Number.isFinite(raw) ? Math.max(0, raw) : 8192;
+          })(),
           apiTimeoutMs: Number.isFinite(parseFloat(document.getElementById('we-api-timeout-sec')?.value)) ? Math.max(0, Math.round(parseFloat(document.getElementById('we-api-timeout-sec')?.value) * 1000)) : 120000,
           connectionMode: document.getElementById('we-connection-mode')?.value === 'proxy' ? 'proxy' : 'direct'
         };
@@ -7284,7 +7132,7 @@ window.WORLD_ENGINE_UI = (function() {
         inputButtonRetryTimer = setTimeout(buildInputButton, 50);
       }
     });
-    inputButtonObserver.observe(document.body, { childList: true, subtree: true });
+    inputButtonObserver.observe(document.body, { childList: true, subtree: false });
   }
 
   // 解析推演状态文本 → 切换地球形态 + 进度环

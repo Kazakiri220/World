@@ -587,6 +587,7 @@
 }
 .we-header-status-pill {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 5px 10px;
@@ -603,25 +604,15 @@
 .we-header-status-right {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex: 1 1 100%;
   gap: 8px;
   min-width: 0;
 }
-.we-header-status-left {
-  flex: 1;
-}
 .we-header-status-right {
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
   color: var(--we-text3);
-}
-.we-header-status-pill { flex-wrap: wrap; }
-.we-header-status-left {
-  flex: 1 1 100%;
-  justify-content: space-between;
-}
-.we-header-status-right { flex-wrap: wrap; max-width: 100%; }
-.we-header-status-right {
-  flex: 1 1 100%;
-  justify-content: space-between;
 }
 .we-header-mood, .we-header-round { white-space: nowrap; }
 .we-header-story-time { overflow-wrap: anywhere; }
@@ -697,7 +688,7 @@
   user-select: none;
   z-index: 10;
 }
-.act-btn-main {
+#we-panel .act-btn-main {
   flex: 1.4;
   padding: 8px 10px;
   background: linear-gradient(135deg, var(--we-accent) 0%, color-mix(in srgb, var(--we-accent) 75%, #184c42) 100%);
@@ -714,20 +705,20 @@
   box-shadow: 0 2px 8px var(--we-accent-glow);
   transition: all 0.15s ease;
 }
-.act-btn-main:hover {
+#we-panel .act-btn-main:hover {
   filter: brightness(1.1);
   transform: translateY(-1px);
 }
-.act-btn-main:active {
+#we-panel .act-btn-main:active {
   transform: translateY(0);
 }
-.act-btn-main.act-btn-abort {
+#we-panel .act-btn-main.act-btn-abort {
   background: linear-gradient(135deg, var(--we-danger) 0%, #7d2621 100%);
   color: #fff;
   border-color: var(--we-danger);
   box-shadow: 0 2px 8px rgba(214, 111, 104, 0.35);
 }
-.act-btn-sub {
+#we-panel .act-btn-sub {
   flex: 1.1;
   padding: 8px 8px;
   background: var(--we-surface);
@@ -742,12 +733,12 @@
   gap: 5px;
   transition: all 0.15s ease;
 }
-.act-btn-sub:hover {
+#we-panel .act-btn-sub:hover {
   background: var(--we-bg-hl);
   border-color: var(--we-gold);
   color: var(--we-text);
 }
-.act-btn-sub:active {
+#we-panel .act-btn-sub:active {
   transform: translateY(0);
 }
 .we-quick-action-bar button:disabled {
@@ -755,7 +746,7 @@
   cursor: default;
   transform: none;
 }
-.act-inject-switch {
+#we-panel .act-inject-switch {
   flex: 1.1;
   padding: 8px 6px;
   background: rgba(0, 0, 0, 0.25);
@@ -771,11 +762,11 @@
   user-select: none;
   transition: all 0.15s ease;
 }
-.act-inject-switch:hover {
+#we-panel .act-inject-switch:hover {
   border-color: var(--we-border);
   color: var(--we-text2);
 }
-.act-inject-switch.is-on {
+#we-panel .act-inject-switch.is-on {
   border-color: var(--we-accent);
   color: var(--we-accent);
   background: rgba(88, 184, 169, 0.12);
@@ -3572,10 +3563,7 @@
 /* ===== 设置页选项卡（现代化 4 等分网格，无需横滑） ===== */
 .we-settings-tabs-shell {
   position: relative;
-  display: grid;
   display: block !important;
-  align-items: stretch;
-  gap: 4px;
   border-bottom: 1px solid var(--we-border);
   margin-bottom: 12px;
 }
@@ -3609,8 +3597,6 @@
   padding: 3px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.05);
-  display: flex;
-  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
@@ -3645,8 +3631,6 @@
   padding: 8px 2px !important;
   text-align: center;
   border-radius: 6px;
-  flex: 0 0 auto;
-  padding: 7px 14px;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
@@ -3664,7 +3648,6 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   border-bottom: 2px solid var(--we-gold) !important;
   color: var(--we-gold);
-  border-bottom-color: var(--we-gold);
 }
 .we-settings-panel { margin-bottom: 4px; }
 
